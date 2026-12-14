@@ -1,0 +1,134 @@
+name: gitlab-local
+
+services:
+  # ==========================================
+  # PostgreSQL Database
+  # ==========================================
+  postgres:
+    image: postgres:18.7
+    container_name: gitlab-db
+    restart: unless-stopped
+
+    command: ["postgres", "-c", "max_locks_per_transaction=256"]
+
+    shm_size: "256m"
+
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT}:5432"
+
+    volumes:
+      - ./postgress/gitlab_data:/var/lib/postgresql
+      - ./postgress/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
+
+    networks:
+      - gitlab-network
+
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -h 127.0.0.1',
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+  #   # ==========================================
+  #   # GitLab Community Edition
+  #   # ==========================================
+  gitlab:
+    image: ${GITLAB_IMAGE}
+    container_name: gitlab
+    hostname: gitlab
+    restart: unless-stopped
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+    environment:
+      TZ: ${TZ}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
+      GITLAB_OMNIBUS_CONFIG: |
+        # GitLab URL
+        external_url 'http://localhost:${GITLAB_PORT}'
+
+        # Disable bundled PostgreSQL
+        postgresql['enable'] = false
+
+        # External PostgreSQL
+        gitlab_rails['db_adapter'] = 'postgresql'
+        gitlab_rails['db_encoding'] = 'unicode'
+        gitlab_rails['db_host'] = 'postgres'
+        gitlab_rails['db_port'] = 5432
+        gitlab_rails['db_database'] = ENV['POSTGRES_DB']
+        gitlab_rails['db_username'] = ENV['POSTGRES_USER']
+        gitlab_rails['db_password'] = ENV['POSTGRES_PASSWORD']
+
+        # SSH configuration
+        gitlab_rails['gitlab_shell_ssh_port'] = ${GITLAB_SSH_PORT}
+
+        # GitLab time zone
+        gitlab_rails['time_zone'] = ENV['TZ']
+
+        # Disable Let's Encrypt for localhost
+        letsencrypt['enable'] = false
+
+    ports:
+      - "127.0.0.1:${GITLAB_PORT}:${GITLAB_PORT}"
+      - "127.0.0.1:${GITLAB_SSH_PORT}:22"
+
+    volumes:
+      - ./gitlab/gitlab_config:/etc/gitlab
+      - ./gitlab/gitlab_logs:/var/log/gitlab
+      - ./gitlab/gitlab_data:/var/opt/gitlab
+
+    shm_size: "256m"
+
+    networks:
+      - gitlab-network
+
+  #   # ==========================================
+  #   # Uptime Kuma Monitoring
+  #   # ==========================================
+  uptime-kuma:
+    image: louislam/uptime-kuma:2
+    container_name: uptime-kuma
+    restart: unless-stopped
+
+    environment:
+      TZ: ${TZ}
+
+    ports:
+      - "127.0.0.1:${UPTIME_KUMA_PORT}:3001"
+
+    volumes:
+      - ./uptime_kuma_data:/app/data
+
+    networks:
+      - gitlab-network
+
+# # ============================================
+# # Docker Network
+# # ============================================
+networks:
+  gitlab-network:
+    driver: bridge
+
+# ============================================
+# Persistent Storage
+# ============================================
+# volumes:
+#   ./postgress:
+#   gitlab_config:
+#   gitlab_logs:
+#   gitlab_data:
+#   uptime_kuma_data:

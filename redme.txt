@@ -1,0 +1,5 @@
+default username=root
+password can be retrieved from docker exec gitlab cat /etc/gitlab/initial_root_password
+
+user Prantik
+Password Got@Focus#123m
